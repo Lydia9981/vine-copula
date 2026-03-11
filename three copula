@@ -1,0 +1,432 @@
+library(ncdf4)
+library(CDVineCopulaConditional)
+library(rvinecopulib)
+library(copula)
+library(VineCopula)
+library(plot3D)
+library(R.matlab)
+
+set.seed(123) 
+data <- read.csv("H:/", header = TRUE)
+a1<-fitalldist(data[,1])
+a2<-fitalldist(data[,2])
+a3<-fitalldist(data[,3])
+
+data_cdf <- cbind(a1,a2,a3)
+cop12 <- BiCopSelect(a1, a2)
+cop13 <- BiCopSelect(a1, a3)
+cop23 <- BiCopSelect(a2, a3)
+
+data_cdf[is.na(data_cdf)] <- 0.0001
+data_cdf[data_cdf <= 0] <- 0.0001
+muticop<-vinecop(data_cdf)
+
+len <- 20
+Jointexample <- array(0, dim = c(len, len, len))
+jointperiodexample <- array(0, dim = c(len, len, len))
+Conditionexample <- array(0, dim = c(len, len, len))
+Conditionperiodexample <- array(0, dim = c(len, len, len))
+Coexample <- array(0, dim = c(len, len, len))
+Coperiodexample <- array(0, dim = c(len, len, len))
+
+Pro <- seq(0.1, 1, length.out = len)
+
+for (i in 1:len) {
+  for (j in 1:len) {
+    for (k in 1:len) {
+      
+      newdata <- c(Pro[i], Pro[j], Pro[k])
+      cdfvalue <-pvinecop(newdata, muticop)
+      
+      Ppv <- BiCopCDF(Pro[i], Pro[j],cop12)
+      Pdp <- BiCopCDF(Pro[i], Pro[k],cop13)
+      Pdv <- BiCopCDF(Pro[j], Pro[k],cop23)
+      
+      
+      Jointexample[i, j, k] <- cdfvalue 
+      jointperiodexample[i, j, k] <- 1 / (1 - cdfvalue)       
+      Coexample[i, j, k] <- 1 - Pro[i] - Pro[j] - Pro[k] + Ppv + Pdp + Pdv - cdfvalue
+      Coperiodexample[i, j, k] <- 1 / Coexample[i, j, k]
+      Conditionexample[i, j, k] <- cdfvalue / Pdv
+      Conditionperiodexample[i, j, k] <- 1 / (1- Conditionexample[i, j, k])
+      
+    }
+  }
+}
+
+
+writeMat("H:", Jointexample = Jointexample)
+writeMat("H:", jointperiodexample = jointperiodexample)
+
+writeMat("H:", Coexample = Coexample)
+writeMat("H:", Coperiodexample = Coperiodexample)
+
+writeMat("H:", Conditionexample = Conditionexample)
+writeMat("H:", Conditionperiodexample = Conditionperiodexample)
+
+print("save.")
+
+plotfigure
+X <- seq(0.1, 1, length.out = len)
+Y <- seq(0.1, 1, length.out = len)
+Z <- seq(0.1, 1, length.out = len)
+X1 <- seq(0.01, 0.999, by = 0.1)
+IEP1 <- qnorm(X1) 
+IEP2 <- qnorm(X1)
+IEP3 <- qnorm(X1)
+inteval1 <- (max(IEP1) - min(IEP1)) / 10
+IEP1inteval <- seq(min(IEP1), max(IEP1), by = inteval1)
+inteval2 <- (max(IEP2) - min(IEP2)) / 10
+IEP2inteval <- seq(min(IEP2), max(IEP2), by = inteval2)
+
+inteval3 <- (max(IEP3) - min(IEP3)) / 10
+IEP3inteval <- seq(min(IEP3), max(IEP3), by = inteval3)
+
+xs <- IEP1inteval[3:8] 
+ys <- IEP2inteval[3:8]
+zs <- IEP3inteval[3:8] 
+
+figure1 <- function() {
+  S1 <- Jointexample[1:len, 1:len, 1:len]
+  par(mar = c(1, 2, 2, 2)) 
+  slice3D(
+    x = IEP1, y = IEP2, z = IEP3, colvar = S1,
+    xs = xs, ys = ys, zs = zs,
+    col = jet.col(100), clab = "S1", at = seq(0, 1, length.out = 100),
+    xlab = "x", ylab = "y", zlab = "z",
+    main = " joint probability",
+    theta = 210, phi = 20, d = 2
+  )
+}
+
+png("figure1.png", width = 1200, height = 1200, res = 300)
+figure1()
+dev.off() 
+
+
+figure2 <- function() {
+  S2 <- jointperiodexample[1:len, 1:len, 1:len]
+  par(mar = c(1, 2, 2, 2)) 
+  slice3D(
+    x = IEP1, y = IEP2, z = IEP3, colvar = S2,
+    xs = xs, ys = ys, zs = zs,
+    col = jet.col(100), clab = "S1", at = seq(0, 10, length.out = 10),
+    xlab = "x", ylab = "y", zlab = "z",
+    main = "joint return periods",
+    theta = 210, phi = 20, d = 2
+  )
+}
+
+png("figure2.png", width = 1200, height = 1200, res = 300)
+figure2()
+dev.off()
+
+Calc_Emp_Prob <- function(D) {
+  # Length of data
+  n = length(D)
+  # Pre-assign probability array
+  #P = zeros(n,1)
+  P=numeric(n)
+  # Loop through the data
+  for (i in 1:n) {
+    #P[i,1] = sum( D <= D[i] )
+    P[i] = sum( D <= D[i] )
+  }
+  
+  # Gringorten plotting position
+  Y = (P - 0.44) / (n + 0.12)
+  
+}
+
+fitalldist <- function(data,X1=100) {
+  
+  require(fitdistrplus)
+  require(extRemes)
+  require(ismev)
+  require(SCI) 
+  require(goft)
+  require(gPdtest)
+  require(actuar)
+  require(evd)
+  
+  # change the same data value slightly
+  
+  # dup_data <- duplicated(data)
+  # for (i in 1:length(dup_data)) {
+  #   if (dup_data[i] == 0) {
+  #     data[data=dup_data[i]] = data[data=dup_data[i]] + runif(data[data=dup_data[i]],0,0.001)
+  #   } else {
+  #     data[data=dup_data[i]] = data[data=dup_data[i]] + runif(data[data=dup_data[i]],-0.001,0.001)
+  #   }
+  # }
+  
+  Calc_Emp_Prob <- function(D) {
+    # Length of data
+    n = length(D)
+    # Pre-assign probability array
+    #P = zeros(n,1)
+    P=numeric(n)
+    # Loop through the data
+    for (i in 1:n) {
+      #P[i,1] = sum( D <= D[i] )
+      P[i] = sum( D <= D[i] )
+    }
+    
+    # Gringorten plotting position
+    Y = (P - 0.44) / (n + 0.12)
+    
+  }
+  
+  if (all(is.na(data)) || all(data == 0)) {
+    ep <- rep(NA, length(data))
+  } else {
+    # calculate empirical CDF
+    emp <- Calc_Emp_Prob(data)
+    
+    # total 13 distributions
+    distnames <- c("gamma","exponential","weibull","normal","logistic",
+                   "log-normal","log-logistic","cauchy",
+                   "generalized extreme value","generalized pareto",
+                   "inverse gaussian")
+    
+    results <- data.frame('aic' = numeric(), 'aicc' = numeric(), 
+                          'bic' = numeric(), 'p' = numeric())
+    
+    ep_mat <- matrix( NA, length(data), 11 )
+    pdf_mat <- matrix(NA, length(data), 11 )
+    V1_mat <- matrix(NA, length(X1), 11 )
+    
+    para_list <- list()
+    
+    loop_id <- 1
+    # distribution not for negative values
+    for (i in c("gamma","exp","weibull","norm","logis","lnorm","llogis","cauchy")) {
+      if (any(data<0)) {
+        if (i %in% c("gamma","exp","weibull","lnorm","llogis")) {
+          results[loop_id,] <- c(NA,NA,NA,NA)
+          loop_id <- loop_id + 1
+          next
+        } 
+      }
+      
+      possibleError <- tryCatch({fit <- fitdist(data,i)},error = function(e) e)
+      if (!inherits(possibleError, "error")) {
+        fit <- fitdist(data,i)
+        para <- c(as.list(fit$estimate), as.list(fit$fix.arg))
+        para_list[[loop_id]] = para
+        name <- fit$distname
+        pdistname <- paste("p", name, sep = "")
+        ddistname <- paste("d", name, sep = "")
+        # invcdf1name <- paste("q",name,sep = "")
+        
+        ep <- do.call(pdistname, c(list(data), as.list(para)))
+        pdf <- do.call(ddistname, c(list(data), as.list(para)))
+        V1 <- do.call(pdistname, c(list(X1), as.list(para)))
+        # V2 <- do.call(invcdf1name, c(list(X2), as.list(para)))
+        
+        ep_mat[,loop_id] <- ep
+        pdf_mat[,loop_id] <- pdf
+        V1_mat[,loop_id]<-V1
+        
+        aic <- fit$aic
+        aicc <- aic + 2*length(para)*(length(para)+1)/(fit$n-length(para)-1)
+        bic <- fit$bic
+        p <- ks.test(emp,ep)$p
+        
+        results[loop_id,] <- c(aic,aicc,bic,p)
+        loop_id <- loop_id + 1
+      } else {
+        results[loop_id,] <- c(NA,NA,NA,NA)
+        loop_id <- loop_id + 1
+      }
+    }
+    
+    # function to calcuate good-of-fitness 
+    calc_gof <- function(ep, emp, loop_id, results, parlen, name) {
+      res <- ep - emp
+      # sample size
+      k <- length(ep)
+      # number of parameter
+      m <- parlen
+      aic <- k * log(sum(res^2)/k) + 2*m
+      aicc <- aic + 2*m*(m+1)/(k-m-1)
+      bic <- k * log(sum(res^2)/k) + m * log(k)
+      p <- suppressWarnings(ks.test(emp,ep)$p)
+      results[loop_id,] <<- c(aic, aicc, bic, p)
+      
+      loop_id <<- loop_id + 1
+    }
+    
+    # gumbel
+    
+    # possibleError <- tryCatch({fitgumb <- dist.start(data,"gumbel")},error = function(e) e)
+    # if (!inherits(possibleError, "error")) {
+    #   fitgumb <- dist.start(data,"gumbel")
+    #   ep <- actuar::pgumbel(data, alpha = fitgumb$loc, scale = fitgumb$scale)
+    #   V1 <- actuar::pgumbel(X1, alpha = fitgumb$loc, scale = fitgumb$scale)
+    #   pdf <- actuar::dgumbel(data, alpha = fitgumb$loc, scale = fitgumb$scale)
+    #   para_list[[loop_id]] = list( alpha = fitgumb$loc, scale = fitgumb$scale )
+    #   ep_mat[,loop_id] <- ep
+    #   pdf_mat[,loop_id] <- pdf
+    #   V1_mat[,loop_id]<-V1
+    #   
+    #   name <- "gumbel"
+    #   calc_gof(ep, emp, loop_id, results, 2, name)
+    # } else {
+    #   results[loop_id,] <- c(NA,NA,NA,NA)
+    #   loop_id <- loop_id + 1
+    # }
+    
+    # generalized extreme value
+    possibleError <- tryCatch({fitgev <- extRemes::fevd(data, threshold = min(data)-1, type = 'GEV',method = 'Lmoments')},
+                              error = function(e) e)
+    if (!inherits(possibleError, "error")) {
+      fitgev <- extRemes::fevd(data, threshold = min(data)-1, type = 'GEV',method = 'Lmoments')
+      gevpar <- fitgev$results
+      ep <- evd::pgev(data, shape = as.numeric(gevpar[3]), loc =as.numeric(gevpar[1]), scale = as.numeric(gevpar[2]))
+      pdf <- evd::dgev(data, shape = as.numeric(gevpar[3]), loc =as.numeric(gevpar[1]), scale = as.numeric(gevpar[2]))
+      V1<-evd::pgev(X1, shape = as.numeric(gevpar[3]), loc =as.numeric(gevpar[1]), scale = as.numeric(gevpar[2]))
+      para_list[[loop_id]] = list(shape = as.numeric(gevpar[3]), loc =as.numeric(gevpar[1]), scale = as.numeric(gevpar[2]))
+      ep_mat[,loop_id] <- ep
+      pdf_mat[,loop_id] <- pdf
+      V1_mat[,loop_id]<-V1
+      name <- "gev"
+      calc_gof(ep, emp, loop_id, results, 3, name)
+    } else {
+      results[loop_id,] <- c(NA,NA,NA,NA)
+      loop_id <- loop_id + 1
+    }
+    
+    ## generalized pareto, use min(data) as the threshold of gpd
+    possibleError <- tryCatch({fitgpd <- extRemes::fevd(data, threshold = min(data)-1, type = 'GP',method = 'Lmoments')},
+                              error = function(e) e)
+    if (!inherits(possibleError, "error")) {
+      fitgpd <- extRemes::fevd(data, threshold = min(data)-1, type = 'GP',method = 'Lmoments')
+      gpdpar <- fitgpd$results
+      ep <- evd::pgpd(data, loc = min(data)-1, scale = as.numeric(gpdpar[1]), shape = as.numeric(gpdpar[2]))
+      pdf <- evd::dgpd(data, loc = min(data)-1, scale = as.numeric(gpdpar[1]), shape = as.numeric(gpdpar[2]))
+      V1 <- evd::pgpd(X1, loc = min(data)-1, scale = as.numeric(gpdpar[1]), shape = as.numeric(gpdpar[2]))
+      para_list[[loop_id]] = list(loc = min(data)-1, scale = as.numeric(gpdpar[1]), shape = as.numeric(gpdpar[2]))
+      ep_mat[,loop_id] <- ep
+      pdf_mat[,loop_id] <- pdf
+      V1_mat[,loop_id]<-V1
+      
+      name <- "gpd"
+      calc_gof(ep, emp, loop_id, results, 3, name)
+    } else {
+      results[loop_id,] <- c(NA,NA,NA,NA)
+      loop_id <- loop_id + 1
+    }
+    
+    # Three-parameter Gamma (Pearson Type III)
+    # possibleError <- tryCatch({fitpe3 <- dist.start(data,"pe3")},error = function(e) e)
+    # if (!inherits(possibleError, "error")) {
+    #   fitpe3 <- dist.start(data,"pe3")
+    #   ep <- SCI::ppe3(data, shape=fitpe3$shape, scale=fitpe3$scale, location=fitpe3$location)
+    #   pdf <- SCI::dpe3(data, shape=fitpe3$shape, scale=fitpe3$scale, location=fitpe3$location)
+    #   V1<-SCI::ppe3(X1, shape=fitpe3$shape, scale=fitpe3$scale, location=fitpe3$location)
+    #   para_list[[loop_id]] = list(shape=fitpe3$shape, scale=fitpe3$scale, location=fitpe3$location)
+    #   ep_mat[,loop_id] <- ep
+    #   pdf_mat[,loop_id] <- pdf
+    #   V1_mat[,loop_id]<-V1
+    #   
+    #   name <- "pe3"
+    #   calc_gof(ep, emp, loop_id, results, 3, name)
+    # } else {
+    #   results[loop_id,] <- c(NA,NA,NA,NA)
+    #   loop_id <- loop_id + 1
+    # }
+    
+    # inverse gaussian
+    possibleError <- tryCatch({fitig <- goft::ig_fit(data)},error = function(e) e)
+    if (!inherits(possibleError, "error")) {
+      fitig <- goft::ig_fit(data)
+      ep <- actuar::pinvgauss(data, mean = fitig[1,1],shape = fitig[2,1])
+      pdf <- actuar::dinvgauss(data, mean = fitig[1,1],shape = fitig[2,1])
+      V1 <- actuar::pinvgauss(X1, mean = fitig[1,1],shape = fitig[2,1])
+      para_list[[loop_id]] = list( mean = fitig[1,1],shape = fitig[2,1] )
+      ep_mat[,loop_id] <- ep
+      pdf_mat[,loop_id] <- pdf
+      V1_mat[,loop_id]<-V1
+      
+      name <- "invgauss"
+      calc_gof(ep, emp, loop_id, results, 2, name)
+    } else {
+      results[loop_id,] <- c(NA,NA,NA,NA)
+      loop_id <- loop_id + 1
+    }
+    
+    results['family'] = c("gamma","exp","weibull","norm","logis","lnorm","llogis",
+                          "cauchy","gev","gpd","invgauss")
+    
+    # reorder results according to p-value and AIC
+    results2 <- results[!is.na(results$p),]
+    results2 <- results2[order(rank(results2$p), -rank(results2$aic), decreasing = T), ]
+    rownames(results2) <- NULL
+    
+    # output
+    PD_name <- results2[results2$p>0.1,"family"][1]
+    if (is.na(PD_name)) {
+      warning('The fitting of univariate distribution is not significant !')
+      PD_name <- results2[1,'family']
+    }
+    PD_id <- which( results$family == PD_name )
+    ep <- ep_mat[,PD_id]
+    pdf <- pdf_mat[,PD_id]
+    V1 <- V1_mat[,PD_id]
+    
+    para <- para_list[[PD_id]]
+    
+    # check whether any NaN in ep and pdf
+    loop_id = 1
+    while( any(is.na(ep)) | any(is.na(pdf)) | any(is.na(V1)) ) {
+      PD_name <- results2[results2$p>0.1,"family"][loop_id + 1]
+      PD_id <- which( results$family == PD_name )
+      ep <- ep_mat[,PD_id]
+      pdf <- pdf_mat[,PD_id]
+      V1 <- V1_mat[,PD_id]
+    }
+    para <- para_list[[PD_id]]
+    
+    # parameteric bootstrap for uncertainty
+    if (PD_name %in% c("gamma","exp","weibull","norm","logis","lnorm","llogis","cauchy")) {
+      f1 <- fitdist(data,PD_name)
+      bnor <- bootdist(f1)
+      resboot <- bnor$estim
+    }  else if (PD_name=='gev') {
+      gevpar <- fitgev$results
+      rdata <- evd::rgev(1001*length(data),shape = as.numeric(gevpar[3]),loc =as.numeric(gevpar[1]),scale = as.numeric(gevpar[2]))
+      dim(rdata) <- c(length(data), 1001)
+      func <- function(iter) {
+        res <- extRemes::fevd(rdata[, iter], threshold = min(rdata)-1, type = 'GEV',method = 'Lmoments')
+        par <- res$results
+        return(c(as.numeric(par[3]),as.numeric(par[1]),as.numeric(par[2])))
+      }
+      resboot <- t(sapply(1:1001, func))
+      resboot <- as.data.frame(resboot); colnames(resboot) = c("shape","loc","scale")
+    } else if (PD_name=='gpd') {
+      gpdpar <- fitgpd$results
+      rdata <- evd::rgpd(1001*length(data),loc = min(data)-1, scale = as.numeric(gpdpar[1]), shape = as.numeric(gpdpar[2]))
+      dim(rdata) <- c(length(data), 1001)
+      func <- function(iter) {
+        res <- extRemes::fevd(rdata[, iter], threshold = min(rdata)-1, type = 'GP',method = 'Lmoments')
+        par <- res$results
+        return(c(min(rdata[,iter])-1, as.numeric(par[1]), as.numeric(par[2])))
+      }
+      resboot <- t(sapply(1:1001, func))
+      resboot <- as.data.frame(resboot); colnames(resboot) = c("loc","scale","shape")
+    }  else if (PD_name=='invgauss') {
+      rdata <- actuar::rinvgauss(1001*length(data), mean = fitig[1,1],shape = fitig[2,1])
+      dim(rdata) <- c(length(data), 1001)
+      func <- function(iter) {
+        res <- goft::ig_fit(rdata[,iter])
+        return(c(res[1,1],res[2,1]))
+      }
+      resboot <- t(sapply(1:1001, func))
+      resboot <- as.data.frame(resboot); colnames(resboot) = c("mean","shape")
+    }
+  }
+  return(ep)
+  
+}
+
